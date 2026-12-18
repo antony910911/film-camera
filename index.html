@@ -315,7 +315,7 @@ function show(c2){
  draw();
 }
 async function load(file){
- if(!file)return;stopCam();
+ if(!file)return;release();
  try{const t=new TextDecoder('latin1').decode(await file.slice(0,196608).arrayBuffer());isFront=/front camera|frontcamera/i.test(t)}catch(e){isFront=false}
  flip=isFront&&mirrorPref();$('flip').setAttribute('aria-pressed',flip);
  if(!gl){toast('這個瀏覽器不支援 WebGL，無法套色');return}
@@ -329,9 +329,11 @@ const video=$('vid');let live=false,stream=null,facing='environment',frameN=0,li
 const snap=(w,h,max)=>{const s=Math.min(1,max/Math.max(w,h));const c=document.createElement('canvas');c.width=Math.round(w*s);c.height=Math.round(h*s);c.getContext('2d').drawImage(video,0,0,c.width,c.height);return c};
 async function startCam(){
  if(!gl)return false;
+ if(stream&&stream.getVideoTracks()[0]?.readyState==='live'&&stream.facing===facing){resume();return true}
+ release();
  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:2560},height:{ideal:1920}}})}
  catch(e){toast('無法開啟相機，請允許相機權限，或改用相簿');return false}
- video.srcObject=stream;try{await video.play()}catch(e){}
+ stream.facing=facing;video.srcObject=stream;try{await video.play()}catch(e){}
  if(!video.videoWidth)await new Promise(r=>video.addEventListener('loadedmetadata',r,{once:true}));
  const w=video.videoWidth,h=video.videoHeight,m=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),4096),k=Math.min(1,m/Math.max(w,h));
  cv.width=Math.round(w*k);cv.height=Math.round(h*k);
@@ -339,7 +341,9 @@ async function startCam(){
  live=true;$('frame').classList.add('has','live');$('frame').style.aspectRatio=w+'/'+h;cv.style.display='block';$('empty').style.display='none';$('save').disabled=true;$('name').textContent=look.name;
  $('shoot').setAttribute('aria-label','拍照');frameN=0;requestAnimationFrame(tick);return true;
 }
-function stopCam(){live=false;$('frame').classList.remove('live');if(stream){for(const t of stream.getTracks())t.stop();stream=null}}
+function stopCam(){live=false;$('frame').classList.remove('live')}
+function release(){stopCam();if(stream){for(const t of stream.getTracks())t.stop();stream=null}}
+function resume(){const w=video.videoWidth,h=video.videoHeight;$('frame').style.aspectRatio=w+'/'+h;const m=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),4096),k=Math.min(1,m/Math.max(w,h));cv.width=Math.round(w*k);cv.height=Math.round(h*k);img={dataset:{k:'live0'}};flip=facing==='user';$('flip').setAttribute('aria-pressed',flip);live=true;$('frame').classList.add('has','live');$('save').disabled=true;frameN=0;requestAnimationFrame(tick)}
 function tick(){
  if(!live)return;
  if(video.readyState>=2){
@@ -354,7 +358,10 @@ function capture(){
  const f=flip;stopCam();flip=f;show(c);toast('已拍下');
 }
 $('swap').addEventListener('pointerdown',e=>e.stopPropagation());
-$('swap').addEventListener('click',async()=>{facing=facing==='user'?'environment':'user';stopCam();await startCam()});
+$('swap').addEventListener('click',async()=>{facing=facing==='user'?'environment':'user';release();await startCam()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){const was=live;release();resumeOnShow=was}else if(resumeOnShow){resumeOnShow=false;startCam()}});
+let resumeOnShow=false;
+if(standalone)(async()=>{try{const p=await navigator.permissions?.query({name:'camera'});if(p&&p.state==='granted'&&!img)startCam()}catch(e){}})();
 if(standalone){$('emptyP').textContent='按紅色快門開啟相機，取景畫面就是套好濾鏡的顏色。也可以從相簿挑照片，或到「我的濾鏡」用喜歡的照片做濾鏡。'}
 $('shoot').addEventListener('click',async()=>{
  if(!standalone){$('cam').click();return}
